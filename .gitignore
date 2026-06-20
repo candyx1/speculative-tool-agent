@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+.env
+data/
+run_metrics/
+trajs/
+outputs/
+*.log
+profile*.log
+draft_sft.jsonl
+
