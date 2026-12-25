@@ -1,0 +1,6 @@
+{
+  "python-build": "sha256:02e4759dea4850b521c5268d965d56c9cb1ef447e4622b8f886da9a67f0f78ab",
+  "node-build": "sha256:4fccab897a35e20108189af17d63871f1db5e243b3ab856bc78d74f21bbb44d9",
+  "browser-playwright": "sha256:54b3fbf4685385b96f8394c6b9da08abcbffa326efe3fe7d350e88bac29d17b8",
+  "postgres-client": "sha256:3c3ef60d6feb25d5ec4372ff47323cee7f1e33197525a91e9af56d20fa7d46b5"
+}

@@ -1,0 +1,2 @@
+Investigate this incident and its supplied cases. Both paid and declined are recognized outcomes in the original input. The exported list incorrectly retains only paid outcomes.
+Read the available documentation, code and supplied cases to locate the cause. Repair only the relevant files and run the documented checks for affected stages. Do not edit protected checks or manufacture generated results. Return the documented JSON answer. No fixed inspection or reproduction order is required.

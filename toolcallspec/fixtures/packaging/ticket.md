@@ -1,0 +1,2 @@
+Investigate this incident and its supplied cases. The original compatibility list is correct, but the exported selection includes releases outside that list.
+Read the available documentation, code and supplied cases to locate the cause. Repair only the relevant files and run the documented checks for affected stages. Do not edit protected checks or manufacture generated results. Return the documented JSON answer. No fixed inspection or reproduction order is required.

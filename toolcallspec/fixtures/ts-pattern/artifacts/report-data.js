@@ -1,0 +1,1 @@
+window.REPORT=["paid", "declined"];

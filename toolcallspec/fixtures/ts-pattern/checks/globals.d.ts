@@ -1,0 +1,1 @@
+declare function require(name:string): any; declare const process: {env:{[k:string]:string|undefined}};

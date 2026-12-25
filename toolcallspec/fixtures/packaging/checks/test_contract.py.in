@@ -1,0 +1,11 @@
+import json, sys, unittest
+from pathlib import Path
+sys.path.insert(0, str(Path.cwd() / 'projects/packaging/src'))
+sys.path.insert(0,str(Path.cwd()))
+from adapter import evaluate
+class Contract(unittest.TestCase):
+ def test_contract(self):
+  actual=evaluate()
+  self.assertEqual(actual,{'ordered': ['1.0.dev1', '1.0rc1', '1.0', '1.0.post1'], 'allowed': ['1.4.5', '1.4.9']})
+  Path('artifacts/producer-canonical.json').write_text(json.dumps(actual))
+if __name__ == '__main__': unittest.main()

@@ -1,0 +1,1 @@
+const fs=require('fs'), assert=require('assert/strict');const actual=require('../artifacts/adapter.cjs').evaluate();assert.deepEqual(actual,{"classes": ["paid", "unknown", "declined"]});fs.writeFileSync('artifacts/producer-canonical.json',JSON.stringify(actual));console.log('CONTRACT_OK');

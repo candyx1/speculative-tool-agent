@@ -6,6 +6,17 @@ While the authoritative **normal branch** continues reasoning, a **speculative b
 
 > **Status:** Research prototype. The current results validate parts of the scheduling mechanism, but they do not establish a statistically significant end-to-end speedup.
 
+## Docker environment lifecycle
+
+[ToolCallSpec](toolcallspec/README.md) combines first-use prewarming with learned
+PostgreSQL retirement. It includes the trained model, seven fixed tool schedules
+and two experiments covering 84 Docker runs. Inspect the archived measurements
+without Docker, API keys or third-party packages.
+
+```bash
+python -m toolcallspec summary
+```
+
 ## Motivation
 
 The latency of a tool-augmented agent comes from both LLM inference and external operations such as search, web access, database queries, or environment startup. A conventional ReAct-style loop is mostly serial:
@@ -215,7 +226,7 @@ The scheduler became conservative and improved candidate precision, but candidat
 - Add explicit resource budgets and cancellation policies.
 - Replace imitation-style local rewards with measured end-to-end efficiency rewards.
 
-## Docker Heavy-Toolcall Extension
+## Earlier Docker Heavy-Toolcall Extension
 
 This repository also includes a standalone Docker-heavy extension under
 [`docker_toolcall/`](docker_toolcall/). It explores a related but more practical

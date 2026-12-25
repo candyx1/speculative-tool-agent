@@ -1,0 +1,1 @@
+WITH input AS (SELECT :'payload'::jsonb AS payload), rows AS (SELECT value, pos FROM input, jsonb_array_elements_text(payload->'classes') WITH ORDINALITY AS x(value,pos) WHERE value = 'paid') SELECT COALESCE(jsonb_agg(value ORDER BY pos), '[]'::jsonb) FROM rows;
