@@ -1,6 +1,0 @@
-{"task":"docker smoke","metadata":{"family":"python"}}
-{"task":"run tests in this repo","metadata":{"family":"python"}}
-{"task":"node smoke","metadata":{"family":"node"}}
-{"task":"run javascript smoke in docker","metadata":{"family":"node"}}
-{"task":"python docker smoke","metadata":{"family":"python"}}
-{"task":"node javascript check","metadata":{"family":"node"}}

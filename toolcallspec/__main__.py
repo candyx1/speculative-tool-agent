@@ -81,7 +81,7 @@ def main():
     except ModuleNotFoundError as exc:
         parser.exit(
             1,
-            f"{exc}. Install dependencies with python -m pip install -r toolcallspec/requirements.txt\n",
+            f"{exc}. Install dependencies with python -m pip install -r requirements.txt\n",
         )
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
         parser.exit(1, f"{exc}\n")
