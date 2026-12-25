@@ -1,76 +1,75 @@
 # ToolCallSpec
 
-**ToolCallSpec overlaps Docker startup with LLM inference and learns when to release idle containers.** An agent running a Python script and its tests can use the same environment for both calls. Even before the agent has chosen a test file or finished writing the command, it can start Python and load the dependencies.
+**ToolCallSpec prepares Docker environments while a coding agent is still generating tool arguments.** It predicts which environment the agent will need, then learns how long to keep it ready between calls.
 
-The scheduler makes two decisions. **Which environment will the agent need next?** After the call, **how long should it stay warm?**
+A Python script and a test suite can share the same interpreter and dependencies. The agent may still be choosing a test file when the project’s README already tells us which environment to prepare. ToolCallSpec uses that head start to move container startup off the critical path.
 
-## How it works
+[Core implementation](toolcallspec/) · [Results](#results) · [Quick start](#quick-start) · [Replay a task](#replay-a-task)
 
-```text
-               ┌─ Agent ─────── Generate tool arguments ──┐
-Task + history ┤                                          ├─ Execute tool
-               └─ Scheduler ─── Prepare environment ───────┘       │
-                                                                  ▼
-               Keep warm or release ◀──── Estimate reuse ◀── Tool result
-```
+## Two queries, 56 seconds apart
 
-### 1. Predict the environment and prepare it in parallel
+In a [`ts-pattern` task](toolcallspec/fixtures/ts-pattern/ticket.md), an agent investigates why a report includes paid transactions but drops declined ones. Its first fix brings back declined transactions and accidentally includes unknown outcomes. The agent checks the page, narrows the SQL filter, and runs the export again.
 
-The scheduler uses the task, recent observations and available environments to choose what to start. For example, reading a project's SQL export instructions can trigger PostgreSQL initialization while the agent works out the query. The [replay runtime](toolcallspec/runtime.py) uses context rules for this first preparation.
+| Time | Agent action | What the scheduler can learn |
+| ---: | --- | --- |
+| 8 s | Reads the project instructions | The export check uses PostgreSQL. Setup can begin. |
+| 41 s | Runs the SQL export | The database has served its first request. |
+| 57 s | Opens the report in Chromium | The agent is checking the output and may revise the query. |
+| 91 s | Restricts `report.sql` to `paid` and `declined` | Another export is likely. |
+| 97 s | Reruns the SQL export | A warm database can serve the request immediately. |
 
-The [container pool](toolcallspec/pool.py) manages two reusable slots per session. A ready container serves the request immediately. If preparation is still underway, the request can start a temporary container without waiting for the background job. Only the agent's actual request executes the tool.
+With a 30-second timeout, the database shut down while the agent was inspecting the report. In the [first replay round](toolcallspec/results/retention.csv), the second request took **5.79 s** including the rebuild. The learned policy kept PostgreSQL warm and served the same request in **90 ms**.
 
-### 2. Predict reuse after a call
+## How the scheduler works
 
-The [reuse model](toolcallspec/model.py) combines task context, call history and [22 execution features](toolcallspec/state.py), including idle time, recent edits and check results. It estimates the probability of another PostgreSQL request within **120 seconds**, accounting for the possibility that the task finishes first.
+1. **Predict the environment.** The replay scheduler scores Python, Node.js, and PostgreSQL from the task and recent tool outputs. A mention of `pytest` or a SQL export can trigger preparation before the agent finishes writing the command.
+2. **Prepare it in parallel.** A background worker starts Docker and loads dependencies. Each session has two reusable slots. The agent supplies the actual command, which runs in a ready container or a temporary one if preparation is still in progress.
+3. **Estimate reuse.** After a database call, a model combines recent edits and check results with 22 execution features. It estimates the probability that another query arrives within **120 seconds** and before the task ends.
+4. **Release idle containers.** The scheduler releases a database when predicted reuse falls to **20% or less**, it has been idle for at least **5 seconds**, and no call is active or queued. Each database reads from workspace files, so the runtime can recreate it on demand.
 
-The runtime keeps the database warm when another query is likely. It releases a container after at least **5 idle seconds** when predicted reuse is **20% or lower** and no request is active or queued. The database in these tasks is a read-only projection of workspace files, so the pool can rebuild it on demand.
+## Results
 
-## Experiments
+### How much startup time can prediction save?
 
-### Environment prediction and launch latency
+| Experiment | Evaluation | Result |
+| --- | --- | --- |
+| Environment prediction | Transformer on calibration tasks from real codebases | **92.5% accuracy** |
+| Mean launch latency | On-demand startup → prewarming | **2.64 s → 2.12 s** (19.5% lower) |
+| p95 launch latency | On-demand startup → prewarming | **5.40 s → 4.48 s** (17.1% lower) |
 
-| Experiment | Result |
-|---|---|
-| Transformer environment prediction on calibration tasks from real codebases | **92.5% accuracy** |
-| Controlled Docker benchmark with 1,000 synthetic sessions | **19.5% lower mean** and **17.1% lower p95** launch latency versus on-demand startup |
+The [launch benchmark](https://github.com/candyx1/speculative-tool-agent/blob/efcf189c354c7cbe3ae5174f937281352be20613/docker_toolcall/speculative_tool_mvp.py) ran 1,000 synthetic sessions with real Docker containers.
 
-In the [launch benchmark](https://github.com/candyx1/speculative-tool-agent/blob/efcf189c354c7cbe3ae5174f937281352be20613/docker_toolcall/speculative_tool_mvp.py), prewarming brought mean startup time from **2.64 s to 2.12 s** and p95 from **5.40 s to 4.48 s**.
+### When is a warm container worth the memory?
 
-### Container retention on recorded tool calls
+The replay engine runs [seven recorded traces](toolcallspec/assets/schedules.json) from `packaging` and `ts-pattern`. Each policy receives the same calls at the same scheduled times in a fresh workspace. The runner checks the exported rows and the page rendered in Chromium.
 
-The [replay engine](toolcallspec/replay.py) runs seven recorded traces from two projects, `packaging` and `ts-pattern`. Each policy receives the same tool arguments and request schedule in a fresh workspace. The runner checks the exported rows and the final page rendered in Chromium.
-
-In the first round, learned retention reduced cumulative container memory use by **27%** compared with keeping containers alive. Mean response time for follow-up PostgreSQL requests fell by **92.60%** versus a 5-second timeout and **86.58%** versus a 30-second timeout.
-
-| First round · 28 Docker runs | Memory (MiB·s) | Mean follow-up response | Rebuilds | Passed |
-|---|---:|---:|---:|---:|
-| Keep until task completion | 4,830 | 0.092 s | 0 | 7/7 |
+| Retention policy · first round | Memory (MiB·s) | Mean follow-up SQL response | Rebuilds | Passed |
+| --- | ---: | ---: | ---: | ---: |
+| Keep until completion | 4,830 | 0.092 s | 0 | 7/7 |
 | Release after 5 s idle | 1,496 | 3.724 s | 10 | 7/7 |
 | Release after 30 s idle | 3,685 | 2.054 s | 6 | 7/7 |
 | **Learned retention** | **3,526** | **0.276 s** | **1** | **7/7** |
 
-Memory and latency are averages with equal weight per task. Memory is measured in MiB·s, so releasing a 100 MiB container 10 seconds earlier saves 1,000 MiB·s. Across [both rounds](toolcallspec/results/retention.csv), learned retention passed **14/14** runs with only **two rebuilds**.
+Memory measures container usage over time. Releasing a 100 MiB container 10 seconds earlier saves 1,000 MiB·s. Memory and latency averages give each task equal weight.
 
-### Combining prewarming and retention
-
-The [combined experiment](toolcallspec/results/fusion.csv) tested how the two decisions work together. With learned retention enabled, rule-based prewarming cut mean time to the first PostgreSQL response from **6.32 s to 0.10 s**. With prewarming enabled, learned retention reduced memory by **20.72%** compared with keeping containers alive. All 28 runs passed.
+- **Lower memory use.** Learned retention saved **27%** of cumulative container memory compared with keeping every container alive until completion.
+- **Faster follow-up queries.** Mean response time fell by **92.60%** versus the 5-second timeout and **86.58%** versus the 30-second timeout. Across [both rounds](toolcallspec/results/retention.csv), learned retention passed **14/14** runs with only **two rebuilds**.
+- **Faster first queries.** With learned retention enabled, prewarming cut mean time to the first PostgreSQL response from **6.32 s to 0.10 s**. With prewarming enabled, the learned policy saved **20.72%** of memory versus keeping containers alive. All [28 combined runs](toolcallspec/results/fusion.csv) passed.
 
 ## Quick start
 
-From the repository root, use Python 3.11+ to summarize all 84 recorded runs and evaluate the included reuse model. No API key is required.
+From the repository root, use Python 3.11 or later to summarize all 84 archived Docker runs. The summary uses the standard library. Install NumPy to evaluate the included reuse model or train a new one.
 
 ```bash
 python -m toolcallspec summary
 python -m pip install -r requirements.txt
 python -m toolcallspec evaluate
+python -m toolcallspec train --output outputs/model.json.gz
 ```
 
-To [train the reuse model](toolcallspec/train.py) on the included development data, run `python -m toolcallspec train --output outputs/model.json.gz`.
+## Replay a task
 
-### Run a Docker replay
-
-Use a local Linux Docker daemon with cgroup v2 for resource measurements. Build the three dependency images once, then run one trace with compressed request intervals.
+Use a Linux Docker host with cgroup v2. Build the three dependency images once, then replay the `ts-pattern` example with the intervals between requests shortened by a factor of four.
 
 ```bash
 for target in python-build node-build browser-playwright; do
@@ -80,10 +79,21 @@ docker pull postgres:16-alpine
 python -m toolcallspec replay --speed 4
 ```
 
-Omit `--speed` to preserve the recorded timing. To compare the retention policies on all seven traces and save per-run measurements, use a fresh output directory.
+To compare all four retention policies at the original request times, choose a fresh output directory.
 
 ```bash
-python -m toolcallspec replay --trace all --policy retain ttl5 ttl30 learned20 --output outputs/retention
+python -m toolcallspec replay --trace all --policy retain ttl5 ttl30 learned20 \
+  --output outputs/retention
 ```
 
-Based on [speculative-action](https://github.com/naimengye/speculative-action/tree/dc938b9ef7474caf07fe4ad16549c1fa8c7d268c) · [Apache 2.0 license](LICENSE)
+## Core modules
+
+| Module | Role |
+| --- | --- |
+| [Context](toolcallspec/context.py) | Extracts evidence from task instructions, edits, and tool results |
+| [Runtime](toolcallspec/runtime.py) and [container pool](toolcallspec/pool.py) | Schedule background preparation, assign containers, and protect active calls |
+| [State](toolcallspec/state.py) and [reuse model](toolcallspec/model.py) | Estimate when the next query or task completion will occur |
+| [Training](toolcallspec/train.py) | Fits the reuse model and calibrates its probabilities |
+| [Replay](toolcallspec/replay.py) and [results](toolcallspec/results.py) | Run fixed schedules, check outputs, and aggregate measurements by task |
+
+Based on [speculative-action](https://github.com/naimengye/speculative-action/tree/dc938b9ef7474caf07fe4ad16549c1fa8c7d268c) · [Apache License 2.0](LICENSE)
